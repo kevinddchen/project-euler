@@ -38,8 +38,14 @@ constexpr size_t NGUESSES = RAW_GUESSES.size();
 constexpr size_t NPLACES = RAW_GUESSES[0].size() - 2;
 
 struct Guess {
-    std::array<uint8_t, NPLACES> digits;
     int correct;
+    std::array<uint8_t, NPLACES> digits;
+};
+
+struct Candidate {
+    int current_place;
+    int current_sum;
+    std::array<uint8_t, NPLACES> digits;
 };
 
 inline int char2int(char c)
@@ -74,8 +80,7 @@ int main()
         sum_correct += correct;
     }
 
-    std::cout << mults << std::endl;
-    printf("\n\n");
+    std::cout << mults << std::endl << std::endl;
 
     // === dynamic programming ================================================
 
@@ -97,9 +102,7 @@ int main()
                 continue;
             }
             for (uint8_t d = 0; d < 10; ++d) {
-                const int m = mults(i, d);
-                const int new_s = s + m;
-
+                const int new_s = s + mults(i, d);
                 next_occupied[new_s] = true;
                 graph(i, new_s, d) = true;
             }
@@ -107,7 +110,40 @@ int main()
         occupied = next_occupied;
     }
 
-    std::cout << graph.chip(15, 0) << std::endl;
+    // === graph traversal ====================================================
+
+    std::vector<Candidate> stack;
+    stack.emplace_back(Candidate{NPLACES - 1, sum_correct, {}});
+
+    int count = 0;
+    while (!stack.empty()) {
+        const auto candidate = std::move(stack.back());
+        stack.pop_back();
+
+        const auto i = candidate.current_place;
+        const auto s = candidate.current_sum;
+
+        if (i == -1) {
+            count++;
+            // continue;
+            printf("i=%d, s=%d, array=", i, s);
+            for (auto x : candidate.digits) {
+                printf("%d ", x);
+            }
+            printf("len=%zu\n", stack.size());
+            continue;
+        }
+
+        for (uint8_t d = 0; d < 10; ++d) {
+            if (graph(i, s, d)) {
+                const int new_s = s - mults(i, d);
+                Candidate new_candidate(i - 1, new_s, candidate.digits);
+                new_candidate.digits[i] = d;
+                stack.push_back(std::move(new_candidate));
+            }
+        }
+    }
+    printf("count=%d\n", count);
 
     return 0;
 }
