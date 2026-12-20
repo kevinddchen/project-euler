@@ -33,26 +33,68 @@ constexpr auto RAW_GUESSES = std::to_array<std::string_view>({
     // clang-format on
 });
 
+// constexpr auto RAW_GUESSES = std::to_array<std::string_view>({
+//     // clang-format off
+//     "90342;2",
+//     "70794;0",
+//     "39458;2",
+//     "34109;1",
+//     "51545;2",
+//     "12531;1",
+//     // clang-format on
+// });
+
 constexpr size_t NGUESSES = RAW_GUESSES.size();
 
 constexpr size_t NPLACES = RAW_GUESSES[0].size() - 2;
 
+/**
+ * Parsed guess, from the raw data.
+ */
 struct Guess {
     int correct;
-    std::array<uint8_t, NPLACES> digits;
+    std::array<int8_t, NPLACES> digits;
 };
 
+/**
+ * Candidate solution, in the graph traversal.
+ * @param place Current place index.
+ * @param sum Current running sum of digit multiplicities.
+ * @param corrects Current number of "correct" against the guesses, relative to `place`.
+ * @param digits Current digits, working in reverse order.
+ */
 struct Candidate {
-    int current_place;
-    int current_sum;
-    std::array<uint8_t, NPLACES> digits;
+    int place;
+    int sum;
+    std::array<int8_t, NGUESSES> corrects;
+    std::array<int8_t, NPLACES> digits;
 };
 
 inline int char2int(char c)
 {
-    const int i = c - '0';
+    const char i = c - '0';
     assert(0 <= i && i < 10);
     return i;
+}
+
+/**
+ * Check `digit` at given `place` against `guesses`, updating the `current_correct` in-place.
+ */
+bool check_corrects(
+    const std::array<Guess, NGUESSES>& guesses,
+    size_t place,
+    int8_t digit,
+    std::array<int8_t, NGUESSES>& current_corrects)
+{
+    for (size_t n = 0; n < NGUESSES; ++n) {
+        if (guesses[n].digits[place] == digit) {
+            if (current_corrects[n] == 0) {
+                return false;
+            }
+            current_corrects[n]--;
+        }
+    }
+    return true;
 }
 
 int main()
@@ -63,7 +105,7 @@ int main()
     std::array<Guess, NGUESSES> guesses;
 
     // sum of `correct` across all guesses
-    int sum_correct = 0;
+    int sum_correct = 0;  // equals 44
 
     // `mults(i, d)` = number of times digit `d` appears in place `i` across all guesses
     Eigen::ArrayXXi mults = Eigen::ArrayXXi::Zero(NPLACES, 10);
@@ -71,7 +113,7 @@ int main()
     for (size_t n = 0; n < NGUESSES; ++n) {
         assert(RAW_GUESSES[n].size() == NPLACES + 2);
         for (size_t i = 0; i < NPLACES; ++i) {
-            const uint8_t digit = char2int(RAW_GUESSES[n][i]);
+            const int8_t digit = char2int(RAW_GUESSES[n][i]);
             guesses[n].digits[i] = digit;
             mults(i, digit)++;
         }
@@ -82,7 +124,7 @@ int main()
 
     std::cout << mults << std::endl << std::endl;
 
-    // === dynamic programming ================================================
+    // === preparing graph ====================================================
 
     // sum of the largest digit multiplicity, across all places.
     const int MAX_S = mults.rowwise().maxCoeff().sum();  // equals 77
@@ -112,33 +154,46 @@ int main()
 
     // === graph traversal ====================================================
 
+    // we start at the last digit and make our way forwards. all paths are guaranteed to have sum of digit
+    // multiplicities equal to `sum_correct`.
+
+    std::array<int8_t, NGUESSES> initial_correct;
+    for (size_t n = 0; n < NGUESSES; ++n) {
+        initial_correct[n] = guesses[n].correct;
+    }
+
     std::vector<Candidate> stack;
-    stack.emplace_back(Candidate{NPLACES - 1, sum_correct, {}});
+    stack.push_back(Candidate{NPLACES - 1, sum_correct, initial_correct, {}});
 
     int count = 0;
     while (!stack.empty()) {
         const auto candidate = std::move(stack.back());
         stack.pop_back();
 
-        const auto i = candidate.current_place;
-        const auto s = candidate.current_sum;
+        const auto i = candidate.place;
+        const auto s = candidate.sum;
 
         if (i == -1) {
+            // done graph traversal
             count++;
             // continue;
             printf("i=%d, s=%d, array=", i, s);
             for (auto x : candidate.digits) {
-                printf("%d ", x);
+                printf("%d", x);
             }
-            printf("len=%zu\n", stack.size());
+            printf("\n");
             continue;
         }
 
         for (uint8_t d = 0; d < 10; ++d) {
             if (graph(i, s, d)) {
                 const int new_s = s - mults(i, d);
-                Candidate new_candidate(i - 1, new_s, candidate.digits);
+                Candidate new_candidate(i - 1, new_s, candidate.corrects, candidate.digits);
                 new_candidate.digits[i] = d;
+                // check corrects
+                if (!check_corrects(guesses, i, d, new_candidate.corrects)) {
+                    continue;
+                }
                 stack.push_back(std::move(new_candidate));
             }
         }
